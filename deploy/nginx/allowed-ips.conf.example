@@ -1,0 +1,28 @@
+# Sample Nginx IP allowlist for Sphinx Notes API & MCP (/etc/nginx/conf.d/)
+#
+# IMPORTANT: Choose the source IPs matching how Gemini connects to this host:
+#
+# 1. Local clients (Antigravity CLI / IDE, Gemini CLI, local SDK):
+#    Traffic comes from YOUR machine's public IP or VPN gateway (NOT Google).
+#    Replace with your static client / VPN CIDR:
+allow 198.51.100.10/32;
+
+# 2. Cloud-hosted Gemini Enterprise (recommended by Google):
+#    Route egress through Agent Gateway + VPC + Cloud NAT with reserved
+#    static external IP(s), then allow ONLY those reserved Cloud NAT IP(s):
+allow 203.0.113.25/32;
+
+# 3. Optional broad Google service IP ranges (goog.json minus cloud.json):
+#    Google does not publish a small static IP list exclusive to Gemini MCP,
+#    and ranges change over time. Generate & refresh periodically with:
+#      python3 scripts/generate_google_allowlist.py \
+#        > /etc/nginx/conf.d/google-service-ips.conf
+#    Then uncomment the line below and keep strong HTTPS + API_TOKEN auth
+#    (and optionally mTLS) as your primary access control:
+# include /etc/nginx/conf.d/google-service-ips.conf;
+
+# Loopback for local health checks
+allow 127.0.0.1/32;
+allow ::1/128;
+
+deny all;

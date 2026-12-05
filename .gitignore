@@ -1,0 +1,22 @@
+# Local environments & secrets
+.venv/
+.env
+.env.*
+!.env.example
+
+# Local build outputs, packaging & caches
+.build/
+dist/
+*.egg-info/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Local planning notes & private Git-backed knowledge base
+.plan/
+docs/

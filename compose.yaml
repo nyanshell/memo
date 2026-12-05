@@ -1,0 +1,46 @@
+services:
+  api:
+    image: ${IMAGE_NAME:-sphinx-notes:local}
+    build: .
+    command: >
+      gunicorn sphinx_notes.app:app
+      -k uvicorn_worker.UvicornWorker
+      -w 1
+      -b 0.0.0.0:8001
+    environment:
+      - API_TOKEN=${API_TOKEN:?API_TOKEN must be set in .env or environment}
+      - DOCS_DIR=/workspace/docs
+      - MCP_ALLOWED_HOSTS=${MCP_ALLOWED_HOSTS:-127.0.0.1:*,localhost:*}
+      - MCP_ALLOWED_ORIGINS=${MCP_ALLOWED_ORIGINS:-http://127.0.0.1:*,http://localhost:*}
+      - GIT_AUTHOR_NAME=${GIT_AUTHOR_NAME:-LLM Notes Bot}
+      - GIT_AUTHOR_EMAIL=${GIT_AUTHOR_EMAIL:-bot@localhost}
+    volumes:
+      - ./docs:/workspace/docs
+    ports:
+      - "${API_BIND_HOST:-127.0.0.1}:${API_PORT:-8001}:8001"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=2)\"",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  docs:
+    image: ${IMAGE_NAME:-sphinx-notes:local}
+    build: .
+    command: >
+      sphinx-autobuild
+      /workspace/docs
+      /tmp/sphinx-build
+      --host 0.0.0.0
+      --port 8000
+      --re-ignore '(^|/)\.git(/|$)'
+    volumes:
+      - ./docs:/workspace/docs:ro
+    ports:
+      - "${DOCS_BIND_HOST:-127.0.0.1}:${DOCS_PORT:-8000}:8000"
+    restart: unless-stopped
