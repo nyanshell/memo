@@ -2,8 +2,11 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Instant;
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query, Request, State};
+use axum::middleware::Next;
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router, middleware};
 use serde::{Deserialize, Serialize};
@@ -158,7 +161,22 @@ pub fn create_api_router_with_shutdown(
             auth_state,
             bearer_auth_middleware,
         ))
+        .layer(middleware::from_fn(request_log_middleware))
         .layer(TraceLayer::new_for_http()))
+}
+
+async fn request_log_middleware(request: Request, next: Next) -> Response {
+    let method = request.method().clone();
+    // Log path only (never query strings) so OAuth codes/states are not logged.
+    let path = request.uri().path().to_owned();
+    let start = Instant::now();
+    let response = next.run(request).await;
+    let status = response.status().as_u16();
+    let elapsed_ms = start.elapsed().as_millis();
+    if path != "/health" {
+        tracing::info!(%method, %path, status, elapsed_ms, "http request");
+    }
+    response
 }
 
 async fn health_handler() -> Json<Value> {

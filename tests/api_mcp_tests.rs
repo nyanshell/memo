@@ -581,6 +581,104 @@ async fn mcp_sse_responses_omit_priming_retry_frames() -> TestResult {
 }
 
 #[tokio::test]
+async fn mcp_tool_schemas_are_strict_and_accept_nullable_optional_args() -> TestResult {
+    let tmp = tempfile::tempdir()?;
+    init_docs_repo(tmp.path(), true)?;
+    let app = test_router(tmp.path())?;
+    let host = "127.0.0.1:8001";
+    let mcp = McpClient::init(&app, "/mcp", host, None).await?;
+
+    let list_res = send(
+        &app,
+        mcp_request(
+            "/mcp",
+            host,
+            None,
+            Some(&mcp.session_id),
+            &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {} }),
+        )?,
+    )
+    .await?;
+    assert_eq!(list_res.status(), StatusCode::OK);
+    let list_json = parse_mcp_payload(list_res).await?;
+    let tools = list_json["result"]["tools"]
+        .as_array()
+        .ok_or("missing tools array")?;
+
+    for tool in tools {
+        let schema = &tool["inputSchema"];
+        assert!(
+            schema.get("$schema").is_none(),
+            "tool {} must omit $schema, got {schema}",
+            tool["name"]
+        );
+        if let Some(props) = schema["properties"].as_object() {
+            for (prop_name, prop_schema) in props {
+                assert!(
+                    prop_schema["type"].is_string(),
+                    "tool {} prop {prop_name} must use scalar type, got {prop_schema}",
+                    tool["name"]
+                );
+                assert_ne!(
+                    prop_schema.get("default"),
+                    Some(&Value::Null),
+                    "tool {} prop {prop_name} must not emit default=null",
+                    tool["name"]
+                );
+                assert_ne!(
+                    prop_schema.get("format").and_then(Value::as_str),
+                    Some("uint"),
+                    "tool {} prop {prop_name} must not emit non-standard format=uint",
+                    tool["name"]
+                );
+            }
+        }
+    }
+
+    let write_schema = tools
+        .iter()
+        .find(|t| t["name"] == "write_note")
+        .ok_or("write_note missing")?;
+    assert_eq!(
+        write_schema["inputSchema"]["required"],
+        json!(["path", "content"])
+    );
+    let history_schema = tools
+        .iter()
+        .find(|t| t["name"] == "git_history")
+        .ok_or("git_history missing")?;
+    assert_eq!(
+        history_schema["inputSchema"]["properties"]["limit"]["default"],
+        10
+    );
+
+    // Optional args must accept omitted, null, and empty values cleanly.
+    for (id, args) in [
+        (3, json!({ "path": "notes/opt.md", "content": "# A\n" })),
+        (
+            4,
+            json!({ "path": "notes/opt.md", "content": "# B\n", "message": null }),
+        ),
+        (
+            5,
+            json!({ "path": "notes/opt.md", "content": "# C\n", "message": "" }),
+        ),
+    ] {
+        mcp.call_tool(id, "write_note", args).await?;
+    }
+    mcp.call_tool(6, "git_history", json!({})).await?;
+    mcp.call_tool(7, "git_history", json!({ "limit": null }))
+        .await?;
+    mcp.call_tool(
+        8,
+        "delete_note",
+        json!({ "path": "notes/opt.md", "message": null }),
+    )
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn mcp_all_six_tools_end_to_end() -> TestResult {
     let tmp = tempfile::tempdir()?;
     init_docs_repo(tmp.path(), true)?;
