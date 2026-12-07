@@ -64,12 +64,31 @@ Keep the read-only Sphinx HTML viewer (`8000`) off the public internet (set
 - `deploy/nginx/allowed-ips.conf.example`
 - `scripts/generate_google_allowlist.py`
 
-Update `.env` on the public host to allow the public MCP domain:
+Update `.env` on the public host to allow the public MCP domain (and enable
+OAuth 2.1 + PKCE if connecting from `gemini.google.com` Custom Apps):
 
 ```ini
 MCP_ALLOWED_HOSTS=127.0.0.1:*,localhost:*,mcp.example.com,mcp.example.com:*
 MCP_ALLOWED_ORIGINS=https://mcp.example.com
+OAUTH_ISSUER_URL=https://mcp.example.com
+# Optional: defaults to API_TOKEN if left empty
+OAUTH_ADMIN_PASSWORD=
 ```
+
+When `OAUTH_ISSUER_URL` is set, the API server exposes RFC 9728 Protected
+Resource Metadata, RFC 8414 Authorization Server Metadata, RFC 7591 Dynamic
+Client Registration (`/register`), PKCE `S256` authorization + owner consent
+(`/authorize`, `/oauth/consent`), rotating refresh tokens (`/token`), and
+revocation (`/revoke`) while continuing to accept static `API_TOKEN` for CLI
+clients and REST calls. OAuth clients and SHA-256 token digests persist in
+`./data/oauth.db` across container restarts.
+
+To connect from **Gemini Web (`gemini.google.com`)**:
+1. Open `https://gemini.google.com` -> **Settings** -> **Connected Apps** ->
+   **Custom apps** -> **Add a custom app** (or debug at `gemini.google.com/devmode`).
+2. Enter `https://mcp.example.com/mcp`.
+3. Approve access on the consent page using your `OAUTH_ADMIN_PASSWORD` (or
+   `API_TOKEN`).
 
 ### Choosing Source IPs for Gemini Clients
 

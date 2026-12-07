@@ -11,6 +11,8 @@ from sphinx_notes.config import (
     DEFAULT_GIT_AUTHOR_NAME,
     DEFAULT_MCP_ALLOWED_HOSTS,
     DEFAULT_MCP_ALLOWED_ORIGINS,
+    DEFAULT_OAUTH_ACCESS_TOKEN_TTL,
+    DEFAULT_OAUTH_REFRESH_TOKEN_TTL,
     Settings,
 )
 
@@ -27,6 +29,11 @@ def test_settings_from_env_defaults(
         "MCP_ALLOWED_ORIGINS",
         "GIT_AUTHOR_NAME",
         "GIT_AUTHOR_EMAIL",
+        "OAUTH_ISSUER_URL",
+        "OAUTH_ADMIN_PASSWORD",
+        "OAUTH_DB_PATH",
+        "OAUTH_ACCESS_TOKEN_TTL",
+        "OAUTH_REFRESH_TOKEN_TTL",
     ):
         monkeypatch.delenv(var, raising=False)
 
@@ -37,6 +44,9 @@ def test_settings_from_env_defaults(
     assert settings.mcp_allowed_origins == DEFAULT_MCP_ALLOWED_ORIGINS
     assert settings.git_author_name == DEFAULT_GIT_AUTHOR_NAME
     assert settings.git_author_email == DEFAULT_GIT_AUTHOR_EMAIL
+    assert settings.oauth_enabled is False
+    assert settings.oauth_access_token_ttl == DEFAULT_OAUTH_ACCESS_TOKEN_TTL
+    assert settings.oauth_refresh_token_ttl == DEFAULT_OAUTH_REFRESH_TOKEN_TTL
 
 
 def test_settings_from_env_custom_lan_values(
@@ -86,3 +96,31 @@ def test_settings_from_env_blank_overrides_fall_back_to_defaults(
     assert settings.mcp_allowed_origins == DEFAULT_MCP_ALLOWED_ORIGINS
     assert settings.git_author_name == DEFAULT_GIT_AUTHOR_NAME
     assert settings.git_author_email == DEFAULT_GIT_AUTHOR_EMAIL
+
+
+def test_settings_oauth_env_and_ttl_validation(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    db_file = tmp_path / "state" / "oauth.db"
+    monkeypatch.setenv("API_TOKEN", "static-tok")
+    monkeypatch.setenv("OAUTH_ISSUER_URL", "https://mcp.example.com/")
+    monkeypatch.setenv("OAUTH_ADMIN_PASSWORD", "")
+    monkeypatch.setenv("OAUTH_DB_PATH", str(db_file))
+    monkeypatch.setenv("OAUTH_ACCESS_TOKEN_TTL", "1800")
+    monkeypatch.setenv("OAUTH_REFRESH_TOKEN_TTL", "not-an-int")
+
+    settings = Settings.from_env()
+    assert settings.oauth_enabled is True
+    assert settings.oauth_issuer_url == "https://mcp.example.com"
+    assert settings.oauth_resource_url == "https://mcp.example.com/mcp"
+    assert settings.oauth_secret == "static-tok"
+    assert settings.oauth_db_path == db_file.resolve()
+    assert settings.oauth_access_token_ttl == 1800
+    assert settings.oauth_refresh_token_ttl == DEFAULT_OAUTH_REFRESH_TOKEN_TTL
+
+    monkeypatch.setenv("OAUTH_ADMIN_PASSWORD", "dedicated-pass")
+    monkeypatch.setenv("OAUTH_ACCESS_TOKEN_TTL", "0")
+    settings_2 = Settings.from_env()
+    assert settings_2.oauth_secret == "dedicated-pass"
+    assert settings_2.oauth_access_token_ttl == DEFAULT_OAUTH_ACCESS_TOKEN_TTL

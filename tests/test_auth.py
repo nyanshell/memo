@@ -6,6 +6,7 @@ import asyncio
 from typing import Any
 
 import pytest
+from mcp.server.auth.provider import AccessToken
 from starlette.types import Message, Receive, Scope, Send
 
 from sphinx_notes.auth import BearerAuthMiddleware
@@ -177,3 +178,53 @@ def test_mcp_path_normalized_and_case_insensitive_scheme(
         m["body"] for m in sent if m["type"] == "http.response.body"
     ]
     assert body_chunks == [b"chunk-1", b"chunk-2"]
+
+
+def test_token_verifier_accepts_oauth_and_emits_resource_metadata() -> None:
+    class _StubVerifier:
+        async def verify_token(self, token: str) -> AccessToken | None:
+            if token == "oauth-valid-token":
+                return AccessToken(
+                    token=token,
+                    client_id="client-1",
+                    scopes=["notes:read"],
+                )
+            return None
+
+    async def inner(scope: Scope, receive: Receive, send: Send) -> None:
+        await send(
+            {"type": "http.response.start", "status": 200, "headers": []}
+        )
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    meta_url = (
+        "https://mcp.example.com/.well-known/oauth-protected-resource/mcp"
+    )
+    middleware = BearerAuthMiddleware(
+        inner,
+        api_token="",
+        token_verifier=_StubVerifier(),
+        resource_metadata_url=meta_url,
+    )
+
+    denied: list[Message] = []
+
+    async def capture_denied(message: Message) -> None:
+        denied.append(message)
+
+    asyncio.run(middleware(_http_scope("/mcp"), _noop_receive, capture_denied))
+    assert denied[0]["status"] == 401
+    www_auth = dict(denied[0]["headers"])[b"www-authenticate"].decode("ascii")
+    assert f'resource_metadata="{meta_url}"' in www_auth
+
+    allowed: list[Message] = []
+
+    async def capture_allowed(message: Message) -> None:
+        allowed.append(message)
+
+    scope = _http_scope(
+        "/mcp",
+        headers=[(b"authorization", b"Bearer oauth-valid-token")],
+    )
+    asyncio.run(middleware(scope, _noop_receive, capture_allowed))
+    assert allowed[0]["status"] == 200

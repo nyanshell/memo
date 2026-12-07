@@ -10,6 +10,7 @@
 dist
 *.egg-info
 deploy
+data
 docs
 tests
 scripts

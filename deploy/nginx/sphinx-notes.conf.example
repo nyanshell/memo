@@ -1,16 +1,23 @@
-# Sample Nginx reverse proxy exposing ONLY the MCP v2 endpoint over HTTPS.
+# Sample Nginx reverse proxy exposing ONLY MCP v2 (+ optional OAuth 2.1) over HTTPS.
 #
 # Security posture:
 # - Keep API_BIND_HOST=127.0.0.1 in .env so port 8001 is never exposed directly
 #   to the public internet.
-# - Expose ONLY /mcp (Streamable HTTP) on this public vhost; all other paths
-#   (REST endpoints, /docs, /openapi.json) return 404 publicly.
+# - Expose ONLY /mcp and the OAuth 2.1 discovery/handshake endpoints on this
+#   public vhost; all other paths (REST /notes, /git/*, /docs, /openapi.json)
+#   return 404 publicly.
 # - Keep the read-only Sphinx HTML viewer (port 8000) off the public internet
 #   (bind DOCS_BIND_HOST to your LAN IP for direct LAN viewing without auth,
 #   or keep 127.0.0.1 for VPN/SSH tunnel access).
-# - Update .env on the server to allow the public MCP hostname:
+# - Update .env on the server:
 #     MCP_ALLOWED_HOSTS=127.0.0.1:*,localhost:*,mcp.example.com,mcp.example.com:*
 #     MCP_ALLOWED_ORIGINS=https://mcp.example.com
+#     OAUTH_ISSUER_URL=https://mcp.example.com
+# - Note on IP allowlisting with gemini.google.com OAuth 2.1:
+#   /.well-known/*, /register, /token, /revoke, and /mcp are called by Google's
+#   servers, whereas /authorize and /oauth/consent are opened by YOUR browser
+#   during account linking. Ensure your allowlist covers both (or apply IP
+#   rules per location block as appropriate).
 
 limit_req_zone $binary_remote_addr zone=sphinx_mcp_rate:10m rate=10r/s;
 
@@ -23,7 +30,7 @@ server {
     return 301 https://$host$request_uri;
 }
 
-# MCP v2 Streamable HTTP endpoint only (IP-allowlisted + Bearer + optional mTLS)
+# MCP v2 Streamable HTTP + OAuth 2.1 endpoints only
 server {
     listen 443 ssl;
     listen [::]:443 ssl;
@@ -35,7 +42,7 @@ server {
     ssl_protocols       TLSv1.2 TLSv1.3;
     ssl_ciphers         HIGH:!aNULL:!MD5;
 
-    # Optional: enable mutual TLS (mTLS) for stronger client verification
+    # Optional: enable mutual TLS (mTLS) when not using browser-based OAuth
     # ssl_client_certificate /etc/nginx/certs/client-ca.pem;
     # ssl_verify_client      on;
 
@@ -84,7 +91,20 @@ server {
         proxy_send_timeout 3600s;
     }
 
-    # Block all non-MCP routes publicly
+    # OAuth 2.1 + PKCE discovery, DCR, consent, token, and revocation routes
+    # (required for gemini.google.com Custom Apps; return 404 if OAuth is off)
+    location ~ ^/(\.well-known/(oauth-protected-resource(/mcp)?|oauth-authorization-server|openid-configuration)|register|authorize|oauth/consent|token|revoke)$ {
+        limit_req zone=sphinx_mcp_rate burst=20 nodelay;
+
+        proxy_pass http://127.0.0.1:8001;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Block all non-MCP / non-OAuth routes publicly
     location / {
         return 404;
     }

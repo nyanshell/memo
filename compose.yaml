@@ -14,8 +14,14 @@ services:
       - MCP_ALLOWED_ORIGINS=${MCP_ALLOWED_ORIGINS:-http://127.0.0.1:*,http://localhost:*}
       - GIT_AUTHOR_NAME=${GIT_AUTHOR_NAME:-LLM Notes Bot}
       - GIT_AUTHOR_EMAIL=${GIT_AUTHOR_EMAIL:-bot@localhost}
+      - OAUTH_ISSUER_URL=${OAUTH_ISSUER_URL:-}
+      - OAUTH_ADMIN_PASSWORD=${OAUTH_ADMIN_PASSWORD:-}
+      - OAUTH_DB_PATH=/workspace/data/oauth.db
+      - OAUTH_ACCESS_TOKEN_TTL=${OAUTH_ACCESS_TOKEN_TTL:-3600}
+      - OAUTH_REFRESH_TOKEN_TTL=${OAUTH_REFRESH_TOKEN_TTL:-2592000}
     volumes:
       - ./docs:/workspace/docs
+      - ./data:/workspace/data
     ports:
       - "${API_BIND_HOST:-127.0.0.1}:${API_PORT:-8001}:8001"
     healthcheck:

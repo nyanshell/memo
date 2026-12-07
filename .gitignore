@@ -17,6 +17,7 @@ __pycache__/
 coverage.xml
 htmlcov/
 
-# Local planning notes & private Git-backed knowledge base
+# Local planning notes, OAuth state DB & private Git-backed knowledge base
 .plan/
+data/
 docs/
