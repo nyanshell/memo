@@ -26,6 +26,22 @@ def _parse_csv_env(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
     return values or default
 
 
+def _parse_optional_csv_env(name: str) -> tuple[str, ...]:
+    """Parse an optional comma-separated environment variable."""
+    raw = os.environ.get(name, "")
+    return tuple(
+        item.strip().lower() for item in raw.split(",") if item.strip()
+    )
+
+
+def _parse_bool_env(name: str, default: bool) -> bool:
+    """Parse a boolean environment variable with a safe default."""
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _parse_positive_int_env(name: str, default: int) -> int:
     """Parse a positive integer environment variable with safe fallback."""
     raw = os.environ.get(name, "").strip()
@@ -53,6 +69,8 @@ class Settings:
     oauth_db_path: Path = Path("data/oauth.db")
     oauth_access_token_ttl: int = DEFAULT_OAUTH_ACCESS_TOKEN_TTL
     oauth_refresh_token_ttl: int = DEFAULT_OAUTH_REFRESH_TOKEN_TTL
+    oauth_allow_registration: bool = True
+    oauth_allowed_redirect_hosts: tuple[str, ...] = ()
 
     @property
     def oauth_enabled(self) -> bool:
@@ -106,5 +124,12 @@ class Settings:
             oauth_refresh_token_ttl=_parse_positive_int_env(
                 "OAUTH_REFRESH_TOKEN_TTL",
                 DEFAULT_OAUTH_REFRESH_TOKEN_TTL,
+            ),
+            oauth_allow_registration=_parse_bool_env(
+                "OAUTH_ALLOW_REGISTRATION",
+                default=True,
+            ),
+            oauth_allowed_redirect_hosts=_parse_optional_csv_env(
+                "OAUTH_ALLOWED_REDIRECT_HOSTS",
             ),
         )

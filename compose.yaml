@@ -19,6 +19,8 @@ services:
       - OAUTH_DB_PATH=/workspace/data/oauth.db
       - OAUTH_ACCESS_TOKEN_TTL=${OAUTH_ACCESS_TOKEN_TTL:-3600}
       - OAUTH_REFRESH_TOKEN_TTL=${OAUTH_REFRESH_TOKEN_TTL:-2592000}
+      - OAUTH_ALLOW_REGISTRATION=${OAUTH_ALLOW_REGISTRATION:-true}
+      - OAUTH_ALLOWED_REDIRECT_HOSTS=${OAUTH_ALLOWED_REDIRECT_HOSTS:-}
     volumes:
       - ./docs:/workspace/docs
       - ./data:/workspace/data

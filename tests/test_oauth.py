@@ -65,6 +65,8 @@ def _oauth_settings(
     admin_password: str = ADMIN_SECRET,
     access_ttl: int = 3600,
     refresh_ttl: int = 86400,
+    allow_registration: bool = True,
+    allowed_redirect_hosts: tuple[str, ...] = (),
 ) -> Settings:
     return Settings(
         docs_dir=docs_repo,
@@ -80,6 +82,8 @@ def _oauth_settings(
         oauth_db_path=db_path,
         oauth_access_token_ttl=access_ttl,
         oauth_refresh_token_ttl=refresh_ttl,
+        oauth_allow_registration=allow_registration,
+        oauth_allowed_redirect_hosts=allowed_redirect_hosts,
     )
 
 
@@ -638,3 +642,111 @@ def test_oauth_provider_edge_cases_expiry_and_resource_binding(
         )
         is None
     )
+
+
+def test_oauth_lockdown_registration_and_redirect_host_allowlist(
+    docs_repo: Path,
+    tmp_path: Path,
+) -> None:
+    db_path = tmp_path / "lockdown.db"
+    strict_settings = _oauth_settings(
+        docs_repo,
+        db_path,
+        allow_registration=True,
+        allowed_redirect_hosts=("oauth-redirect.googleusercontent.com",),
+    )
+
+    with TestClient(create_app(strict_settings), base_url=ISSUER) as client:
+        # Disallowed redirect_uri host rejected at DCR time.
+        bad_reg = client.post(
+            "/register",
+            json={
+                "client_name": "Untrusted",
+                "redirect_uris": ["https://evil.example.com/cb"],
+                "grant_types": ["authorization_code", "refresh_token"],
+                "response_types": ["code"],
+            },
+        )
+        assert bad_reg.status_code == 400
+        assert bad_reg.json()["error"] == "invalid_redirect_uri"
+
+        # Allowed Google callback host registers and completes PKCE cleanly.
+        reg = _register_dcr_client(client)
+        verifier, challenge = _pkce_pair("strict-host-pkce-verifier-01234567")
+        tokens = _complete_pkce_flow(
+            client,
+            reg,
+            verifier=verifier,
+            challenge=challenge,
+        )
+
+    # Pre-existing client with a now-disallowed redirect host is rejected on
+    # /authorize if allowed_redirect_hosts is tightened later.
+    tighter_settings = _oauth_settings(
+        docs_repo,
+        db_path,
+        allow_registration=False,
+        allowed_redirect_hosts=("other-allowed.example.com",),
+    )
+    with TestClient(
+        create_app(tighter_settings),
+        base_url=ISSUER,
+    ) as locked_client:
+        # /register is absent from public paths (401) and routes (404).
+        reg_payload = {
+            "client_name": "Late Client",
+            "redirect_uris": ["https://other-allowed.example.com/cb"],
+            "grant_types": ["authorization_code"],
+            "response_types": ["code"],
+        }
+        assert locked_client.post(
+            "/register", json=reg_payload
+        ).status_code == (401)
+        assert (
+            locked_client.post(
+                "/register",
+                headers={"Authorization": f"Bearer {STATIC_TOKEN}"},
+                json=reg_payload,
+            ).status_code
+            == 404
+        )
+        meta = locked_client.get("/.well-known/oauth-authorization-server")
+        assert "registration_endpoint" not in meta.json()
+
+        # /authorize rejects redirect URI outside allowed_redirect_hosts.
+        _, challenge2 = _pkce_pair("blocked-authorize-verifier-01234567")
+        blocked_auth = locked_client.get(
+            "/authorize",
+            params={
+                "client_id": reg["client_id"],
+                "redirect_uri": REDIRECT_URI,
+                "response_type": "code",
+                "code_challenge": challenge2,
+                "code_challenge_method": "S256",
+                "state": "s-blocked",
+            },
+            follow_redirects=False,
+        )
+        assert blocked_auth.status_code == 302
+        qs = parse_qs(urlparse(blocked_auth.headers["location"]).query)
+        assert qs["error"] == ["invalid_request"]
+
+        # Existing registered client can still refresh and use /mcp.
+        refreshed = locked_client.post(
+            "/token",
+            data={
+                "grant_type": "refresh_token",
+                "refresh_token": tokens["refresh_token"],
+                "client_id": reg["client_id"],
+                "client_secret": reg["client_secret"],
+            },
+        )
+        assert refreshed.status_code == 200
+        tok = refreshed.json()["access_token"]
+        assert (
+            locked_client.get(
+                "/notes",
+                headers={"Authorization": f"Bearer {tok}"},
+            ).status_code
+            == 200
+        )

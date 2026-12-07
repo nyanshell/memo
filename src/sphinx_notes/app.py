@@ -68,7 +68,7 @@ def _mount_oauth_routes(
         resource_server_url=settings.oauth_resource_url,  # type: ignore[arg-type]
         validate_token_resource=True,
         client_registration_options=ClientRegistrationOptions(
-            enabled=True,
+            enabled=settings.oauth_allow_registration,
             valid_scopes=list(OAUTH_SCOPES),
             default_scopes=list(OAUTH_SCOPES),
         ),
@@ -289,6 +289,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             issuer_url=resolved.oauth_issuer_url,
             access_token_ttl=resolved.oauth_access_token_ttl,
             refresh_token_ttl=resolved.oauth_refresh_token_ttl,
+            allowed_redirect_hosts=resolved.oauth_allowed_redirect_hosts,
         )
         resource_metadata_url, public_paths = _mount_oauth_routes(
             app,

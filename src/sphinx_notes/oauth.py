@@ -18,7 +18,9 @@ from mcp.server.auth.provider import (
     AccessToken,
     AuthorizationCode,
     AuthorizationParams,
+    AuthorizeError,
     RefreshToken,
+    RegistrationError,
     construct_redirect_uri,
 )
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
@@ -67,15 +69,27 @@ class SphinxOAuthProvider:
         issuer_url: str,
         access_token_ttl: int,
         refresh_token_ttl: int,
+        allowed_redirect_hosts: tuple[str, ...] = (),
     ) -> None:
         self._db_path = db_path
         self._resource_url = _normalize_resource(resource_url)
         self._issuer_url = issuer_url.rstrip("/")
         self._access_token_ttl = access_token_ttl
         self._refresh_token_ttl = refresh_token_ttl
+        self._allowed_redirect_hosts = frozenset(
+            host.strip().lower()
+            for host in allowed_redirect_hosts
+            if host.strip()
+        )
         self._pending: dict[str, PendingAuthorization] = {}
         self._auth_codes: dict[str, AuthorizationCode] = {}
         self._init_db()
+
+    def _is_redirect_uri_allowed(self, redirect_uri: str) -> bool:
+        if not self._allowed_redirect_hosts:
+            return True
+        host = (urlparse(redirect_uri).hostname or "").lower()
+        return host in self._allowed_redirect_hosts
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -158,6 +172,12 @@ class SphinxOAuthProvider:
         """Persist a dynamically registered OAuth client."""
         if not client_info.client_id or not client_info.client_id.strip():
             raise ValueError("client_id is required")
+        for uri in client_info.redirect_uris or []:
+            if not self._is_redirect_uri_allowed(str(uri)):
+                raise RegistrationError(
+                    error="invalid_redirect_uri",
+                    error_description="Redirect URI host is not allowed",
+                )
         with self._connect() as conn:
             conn.execute(
                 """
@@ -178,6 +198,11 @@ class SphinxOAuthProvider:
         params: AuthorizationParams,
     ) -> str:
         """Create a pending request and redirect to the owner consent form."""
+        if not self._is_redirect_uri_allowed(str(params.redirect_uri)):
+            raise AuthorizeError(
+                error="invalid_request",
+                error_description="Redirect URI host is not allowed",
+            )
         self._prune_expired()
         request_id = secrets.token_urlsafe(32)
         csrf_token = secrets.token_urlsafe(32)

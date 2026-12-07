@@ -3,23 +3,21 @@
 # Security posture:
 # - Keep API_BIND_HOST=127.0.0.1 in .env so port 8001 is never exposed directly
 #   to the public internet.
-# - Expose ONLY /mcp and the OAuth 2.1 discovery/handshake endpoints on this
-#   public vhost; all other paths (REST /notes, /git/*, /docs, /openapi.json)
-#   return 404 publicly.
+# - Expose ONLY /mcp and OAuth 2.1 routes on this public vhost; all REST routes
+#   (/notes, /git/*, /docs, /openapi.json, /health) return 404 publicly.
 # - Keep the read-only Sphinx HTML viewer (port 8000) off the public internet
-#   (bind DOCS_BIND_HOST to your LAN IP for direct LAN viewing without auth,
-#   or keep 127.0.0.1 for VPN/SSH tunnel access).
+#   (bind DOCS_BIND_HOST to your LAN IP for direct LAN viewing without auth).
 # - Update .env on the server:
 #     MCP_ALLOWED_HOSTS=127.0.0.1:*,localhost:*,mcp.example.com,mcp.example.com:*
 #     MCP_ALLOWED_ORIGINS=https://mcp.example.com
 #     OAUTH_ISSUER_URL=https://mcp.example.com
-# - Note on IP allowlisting with gemini.google.com OAuth 2.1:
-#   /.well-known/*, /register, /token, /revoke, and /mcp are called by Google's
-#   servers, whereas /authorize and /oauth/consent are opened by YOUR browser
-#   during account linking. Ensure your allowlist covers both (or apply IP
-#   rules per location block as appropriate).
+#     OAUTH_ALLOWED_REDIRECT_HOSTS=oauth-redirect.googleusercontent.com
+# - After linking gemini.google.com, set OAUTH_ALLOW_REGISTRATION=false in .env
+#   and optionally change /register, /authorize, and /oauth/consent below to
+#   `return 404;` so only /mcp, /token, /revoke, and /.well-known/* stay open.
 
 limit_req_zone $binary_remote_addr zone=sphinx_mcp_rate:10m rate=10r/s;
+limit_req_zone $binary_remote_addr zone=sphinx_oauth_strict:10m rate=5r/m;
 
 # Redirect HTTP -> HTTPS
 server {
@@ -42,23 +40,17 @@ server {
     ssl_protocols       TLSv1.2 TLSv1.3;
     ssl_ciphers         HIGH:!aNULL:!MD5;
 
-    # Optional: enable mutual TLS (mTLS) when not using browser-based OAuth
-    # ssl_client_certificate /etc/nginx/certs/client-ca.pem;
-    # ssl_verify_client      on;
-
-    # Restrict source IPs (copy allowed-ips.conf.example here)
-    include /etc/nginx/conf.d/sphinx-notes-allowed-ips.conf;
-
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     add_header X-Content-Type-Options "nosniff" always;
 
     client_max_body_size 4m;
 
-    # MCP Streamable HTTP (unbuffered for SSE streaming)
-    location = /mcp {
+    # 1. MCP Streamable HTTP (unbuffered for SSE streaming)
+    location ~ ^/mcp/?$ {
+        include /etc/nginx/conf.d/sphinx-notes-allowed-ips.conf;
         limit_req zone=sphinx_mcp_rate burst=20 nodelay;
 
-        proxy_pass http://127.0.0.1:8001/mcp;
+        proxy_pass http://127.0.0.1:8001;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -73,28 +65,38 @@ server {
         proxy_send_timeout 3600s;
     }
 
-    location = /mcp/ {
+    # 2. Machine-to-machine OAuth 2.1 endpoints (Google / client backend)
+    location ~ ^/(\.well-known/(oauth-protected-resource(/mcp)?|oauth-authorization-server|openid-configuration)|token|revoke)$ {
+        include /etc/nginx/conf.d/sphinx-notes-allowed-ips.conf;
         limit_req zone=sphinx_mcp_rate burst=20 nodelay;
 
-        proxy_pass http://127.0.0.1:8001/mcp/;
+        proxy_pass http://127.0.0.1:8001;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header Connection "";
-
-        proxy_buffering off;
-        proxy_cache off;
-        chunked_transfer_encoding on;
-        proxy_read_timeout 3600s;
-        proxy_send_timeout 3600s;
     }
 
-    # OAuth 2.1 + PKCE discovery, DCR, consent, token, and revocation routes
-    # (required for gemini.google.com Custom Apps; return 404 if OAuth is off)
-    location ~ ^/(\.well-known/(oauth-protected-resource(/mcp)?|oauth-authorization-server|openid-configuration)|register|authorize|oauth/consent|token|revoke)$ {
-        limit_req zone=sphinx_mcp_rate burst=20 nodelay;
+    # 3. Dynamic Client Registration (disable with `return 404;` after linking)
+    location = /register {
+        include /etc/nginx/conf.d/sphinx-notes-allowed-ips.conf;
+        limit_req zone=sphinx_oauth_strict burst=3 nodelay;
+
+        proxy_pass http://127.0.0.1:8001;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # 4. Browser-only owner consent routes (restrict strictly to owner IP;
+    #    optionally switch to `return 404;` after linking)
+    location ~ ^/(authorize|oauth/consent)$ {
+        allow 198.51.100.10/32;
+        deny all;
+        limit_req zone=sphinx_oauth_strict burst=3 nodelay;
 
         proxy_pass http://127.0.0.1:8001;
         proxy_http_version 1.1;

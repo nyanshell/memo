@@ -34,6 +34,8 @@ def test_settings_from_env_defaults(
         "OAUTH_DB_PATH",
         "OAUTH_ACCESS_TOKEN_TTL",
         "OAUTH_REFRESH_TOKEN_TTL",
+        "OAUTH_ALLOW_REGISTRATION",
+        "OAUTH_ALLOWED_REDIRECT_HOSTS",
     ):
         monkeypatch.delenv(var, raising=False)
 
@@ -47,6 +49,8 @@ def test_settings_from_env_defaults(
     assert settings.oauth_enabled is False
     assert settings.oauth_access_token_ttl == DEFAULT_OAUTH_ACCESS_TOKEN_TTL
     assert settings.oauth_refresh_token_ttl == DEFAULT_OAUTH_REFRESH_TOKEN_TTL
+    assert settings.oauth_allow_registration is True
+    assert settings.oauth_allowed_redirect_hosts == ()
 
 
 def test_settings_from_env_custom_lan_values(
@@ -121,6 +125,18 @@ def test_settings_oauth_env_and_ttl_validation(
 
     monkeypatch.setenv("OAUTH_ADMIN_PASSWORD", "dedicated-pass")
     monkeypatch.setenv("OAUTH_ACCESS_TOKEN_TTL", "0")
+    monkeypatch.setenv("OAUTH_ALLOW_REGISTRATION", "false")
+    monkeypatch.setenv(
+        "OAUTH_ALLOWED_REDIRECT_HOSTS",
+        " OAuth-Redirect.GoogleUserContent.com , , ",
+    )
     settings_2 = Settings.from_env()
     assert settings_2.oauth_secret == "dedicated-pass"
     assert settings_2.oauth_access_token_ttl == DEFAULT_OAUTH_ACCESS_TOKEN_TTL
+    assert settings_2.oauth_allow_registration is False
+    assert settings_2.oauth_allowed_redirect_hosts == (
+        "oauth-redirect.googleusercontent.com",
+    )
+
+    monkeypatch.setenv("OAUTH_ALLOW_REGISTRATION", "   ")
+    assert Settings.from_env().oauth_allow_registration is True

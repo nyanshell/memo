@@ -73,6 +73,10 @@ MCP_ALLOWED_ORIGINS=https://mcp.example.com
 OAUTH_ISSUER_URL=https://mcp.example.com
 # Optional: defaults to API_TOKEN if left empty
 OAUTH_ADMIN_PASSWORD=
+# Optional: restrict OAuth redirects to Google's callback host
+OAUTH_ALLOWED_REDIRECT_HOSTS=oauth-redirect.googleusercontent.com
+# Set to false after linking gemini.google.com to disable /register
+OAUTH_ALLOW_REGISTRATION=true
 ```
 
 When `OAUTH_ISSUER_URL` is set, the API server exposes RFC 9728 Protected

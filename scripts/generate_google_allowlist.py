@@ -3,11 +3,15 @@
 
 Fetches Google's published ``goog.json`` and ``cloud.json`` feeds over HTTPS
 and subtracts GCP customer ranges (``cloud.json``) from global Google ranges
-(``goog.json``), printing collapsed IPv4 and IPv6 ``allow <cidr>;`` rules.
+(``goog.json``), printing collapsed IPv4 and IPv6 directives in either:
+
+- ``allow`` format (default): ``allow <cidr>;`` for direct Nginx allow/deny
+- ``geo`` format: ``<cidr> 1;`` for Nginx ``geo`` blocks behind Cloudflare/CDN
 """
 
 from __future__ import annotations
 
+import argparse
 import http.client
 import ipaddress
 import json
@@ -79,14 +83,28 @@ def _subtract_family[NetT: (ipaddress.IPv4Network, ipaddress.IPv6Network)](
 
 
 def main() -> None:
-    """Fetch Google IP feeds and print Nginx allow directives to stdout."""
+    """Fetch Google IP feeds and print Nginx allowlist lines to stdout."""
+    parser = argparse.ArgumentParser(
+        description="Generate Nginx IP allowlist for Google service ranges.",
+    )
+    parser.add_argument(
+        "--format",
+        choices=("allow", "geo"),
+        default="allow",
+        help="Output 'allow <cidr>;' (default) or '<cidr> 1;' for geo blocks.",
+    )
+    args = parser.parse_args()
+
     goog_nets = fetch_prefixes(GOOG_PATH)
     cloud_nets = fetch_prefixes(CLOUD_PATH)
     v4_nets, v6_nets = subtract_networks(goog_nets, cloud_nets)
 
     print("# Auto-generated from gstatic.com goog.json minus cloud.json")
     for net in (*v4_nets, *v6_nets):
-        print(f"allow {net};")
+        if args.format == "geo":
+            print(f"{net} 1;")
+        else:
+            print(f"allow {net};")
 
 
 if __name__ == "__main__":
