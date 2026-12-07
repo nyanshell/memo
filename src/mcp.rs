@@ -139,14 +139,19 @@ impl SphinxNotesMcp {
     }
 
     #[tool(description = "List all Markdown notes in the repository.")]
-    fn list_notes(&self) -> CallToolResult {
+    fn list_notes(&self) -> Result<CallToolResult, ErrorData> {
         match self.repo.list_notes() {
             Ok(notes) => {
                 tracing::info!(tool = "list_notes", count = notes.len(), "MCP tool ok");
-                let blocks = notes.into_iter().map(ContentBlock::text).collect();
-                CallToolResult::success(blocks)
+                match serde_json::to_string(&notes) {
+                    Ok(json_str) => Ok(CallToolResult::success(vec![ContentBlock::text(json_str)])),
+                    Err(err) => Err(ErrorData::internal_error(
+                        format!("Serialization error: {err}"),
+                        None,
+                    )),
+                }
             }
-            Err(err) => tool_error("list_notes", &err),
+            Err(err) => Ok(tool_error("list_notes", &err)),
         }
     }
 
@@ -231,21 +236,13 @@ impl SphinxNotesMcp {
         match self.repo.git_history(safe_limit) {
             Ok(entries) => {
                 tracing::info!(tool = "git_history", count = entries.len(), "MCP tool ok");
-                let mut blocks = Vec::with_capacity(entries.len());
-                for entry in entries {
-                    match serde_json::to_string(&entry) {
-                        Ok(json_str) => {
-                            blocks.push(ContentBlock::text(json_str));
-                        }
-                        Err(err) => {
-                            return Err(ErrorData::internal_error(
-                                format!("Serialization error: {err}"),
-                                None,
-                            ));
-                        }
-                    }
+                match serde_json::to_string(&entries) {
+                    Ok(json_str) => Ok(CallToolResult::success(vec![ContentBlock::text(json_str)])),
+                    Err(err) => Err(ErrorData::internal_error(
+                        format!("Serialization error: {err}"),
+                        None,
+                    )),
                 }
-                Ok(CallToolResult::success(blocks))
             }
             Err(err) => Ok(tool_error("git_history", &err)),
         }
@@ -285,7 +282,9 @@ impl ServerHandler for SphinxNotesMcp {
                 env!("CARGO_PKG_VERSION"),
             ))
             .with_instructions(
-                "Self-hosted Sphinx Markdown knowledge base with atomic Git commits and rollbacks.",
+                "Self-hosted Sphinx Markdown knowledge base with atomic Git commits and rollbacks. \
+                 Store notes under notes/<slug>.md; avoid unnecessary read_note or git_history calls \
+                 before write_note unless updating an existing note.",
             )
     }
 

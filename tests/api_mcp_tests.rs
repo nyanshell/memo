@@ -678,6 +678,13 @@ async fn mcp_tool_schemas_are_strict_and_accept_nullable_optional_args() -> Test
     Ok(())
 }
 
+fn single_json_text<T: serde::de::DeserializeOwned>(result: &Value) -> TestResult<T> {
+    let blocks = result["content"].as_array().ok_or("tool content missing")?;
+    assert_eq!(blocks.len(), 1, "expected 1 content block, got {blocks:?}");
+    let text = blocks[0]["text"].as_str().ok_or("tool text missing")?;
+    Ok(serde_json::from_str(text)?)
+}
+
 #[tokio::test]
 async fn mcp_all_six_tools_end_to_end() -> TestResult {
     let tmp = tempfile::tempdir()?;
@@ -714,11 +721,7 @@ async fn mcp_all_six_tools_end_to_end() -> TestResult {
             }),
         )
         .await?;
-    let write_data: Value = serde_json::from_str(
-        write_res["content"][0]["text"]
-            .as_str()
-            .ok_or("write_note text missing")?,
-    )?;
+    let write_data: Value = single_json_text(&write_res)?;
     assert_eq!(write_data["path"], "notes/via_mcp.md");
     let write_commit = write_data["commit"]
         .as_str()
@@ -726,13 +729,9 @@ async fn mcp_all_six_tools_end_to_end() -> TestResult {
         .to_owned();
 
     let list_res = mcp.call_tool(4, "list_notes", json!({})).await?;
-    let listed: Vec<&str> = list_res["content"]
-        .as_array()
-        .ok_or("list_notes content missing")?
-        .iter()
-        .filter_map(|item| item["text"].as_str())
-        .collect();
-    assert!(listed.contains(&"notes/via_mcp.md"));
+    let listed: Vec<String> = single_json_text(&list_res)?;
+    assert!(listed.iter().any(|p| p == "index.md"));
+    assert!(listed.iter().any(|p| p == "notes/via_mcp.md"));
 
     let read_res = mcp
         .call_tool(5, "read_note", json!({ "path": "notes/via_mcp.md" }))
@@ -742,13 +741,12 @@ async fn mcp_all_six_tools_end_to_end() -> TestResult {
     let hist_res = mcp
         .call_tool(6, "git_history", json!({ "limit": 5 }))
         .await?;
-    let hist_texts: Vec<&str> = hist_res["content"]
-        .as_array()
-        .ok_or("git_history content missing")?
-        .iter()
-        .filter_map(|item| item["text"].as_str())
-        .collect();
-    assert!(hist_texts.iter().any(|entry| entry.contains(&write_commit)));
+    let hist_entries: Vec<Value> = single_json_text(&hist_res)?;
+    assert!(
+        hist_entries
+            .iter()
+            .any(|entry| entry["commit"].as_str() == Some(write_commit.as_str()))
+    );
 
     let del_res = mcp
         .call_tool(
@@ -757,11 +755,7 @@ async fn mcp_all_six_tools_end_to_end() -> TestResult {
             json!({ "path": "notes/via_mcp.md", "message": "mcp delete" }),
         )
         .await?;
-    let del_data: Value = serde_json::from_str(
-        del_res["content"][0]["text"]
-            .as_str()
-            .ok_or("delete_note text missing")?,
-    )?;
+    let del_data: Value = single_json_text(&del_res)?;
     assert_eq!(del_data["deleted"], "notes/via_mcp.md");
     let del_commit = del_data["commit"]
         .as_str()
@@ -771,11 +765,7 @@ async fn mcp_all_six_tools_end_to_end() -> TestResult {
     let rb_res = mcp
         .call_tool(8, "rollback_commit", json!({ "commit_hash": del_commit }))
         .await?;
-    let rb_data: Value = serde_json::from_str(
-        rb_res["content"][0]["text"]
-            .as_str()
-            .ok_or("rollback_commit text missing")?,
-    )?;
+    let rb_data: Value = single_json_text(&rb_res)?;
     assert_eq!(rb_data["reverted"], del_commit);
     assert_eq!(
         send(
