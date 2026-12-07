@@ -822,15 +822,16 @@ async fn docs_server_handles_cold_start_503_and_atomic_symlink_swap() -> TestRes
     );
     assert!(body_string(v1_res).await?.contains("Sphinx v1"));
 
-    // Atomic symlink swap to release 2 immediately serves updated HTML.
+    // Atomic symlink swap to release 2 followed by pruning release 1 keeps serving v2.
     let r2 = tmp.path().join("releases/2");
     fs::create_dir_all(&r2)?;
     fs::write(r2.join("index.html"), "<h1>Sphinx v2</h1>")?;
     let tmp_link = tmp.path().join(".current.next");
     #[cfg(unix)]
     {
-        std::os::unix::fs::symlink(&r2, &tmp_link)?;
+        std::os::unix::fs::symlink("releases/2", &tmp_link)?;
         fs::rename(&tmp_link, &current)?;
+        fs::remove_dir_all(&r1)?;
     }
 
     let v2_res = send(&app, Request::builder().uri("/").body(Body::empty())?).await?;
@@ -845,5 +846,43 @@ async fn docs_server_handles_cold_start_503_and_atomic_symlink_swap() -> TestRes
     )
     .await?;
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn docs_server_started_with_existing_symlink_survives_release_pruning() -> TestResult {
+    let tmp = tempfile::tempdir()?;
+    let r1 = tmp.path().join("releases/1");
+    fs::create_dir_all(&r1)?;
+    fs::write(r1.join("index.html"), "<h1>Release 1</h1>")?;
+    let current = tmp.path().join("current");
+    std::os::unix::fs::symlink("releases/1", &current)?;
+
+    // Simulate container restart on a persistent volume where `current` already exists.
+    let current_str = current.to_string_lossy().into_owned();
+    let settings = Settings::from_lookup(
+        |key| (key == "DOCS_HTML_DIR").then(|| current_str.clone()),
+        tmp.path(),
+    );
+    let html_dir = settings.docs_html_dir.ok_or("docs_html_dir missing")?;
+    let app = create_docs_router(html_dir);
+
+    let v1_res = send(&app, Request::builder().uri("/").body(Body::empty())?).await?;
+    assert_eq!(v1_res.status(), StatusCode::OK);
+    assert!(body_string(v1_res).await?.contains("Release 1"));
+
+    // Publish release 2 and prune release 1 (matching sphinx_builder.py).
+    let r2 = tmp.path().join("releases/2");
+    fs::create_dir_all(&r2)?;
+    fs::write(r2.join("index.html"), "<h1>Release 2</h1>")?;
+    let tmp_link = tmp.path().join(".current.next");
+    std::os::unix::fs::symlink("releases/2", &tmp_link)?;
+    fs::rename(&tmp_link, &current)?;
+    fs::remove_dir_all(&r1)?;
+
+    let v2_res = send(&app, Request::builder().uri("/").body(Body::empty())?).await?;
+    assert_eq!(v2_res.status(), StatusCode::OK);
+    assert!(body_string(v2_res).await?.contains("Release 2"));
     Ok(())
 }

@@ -202,3 +202,20 @@ fn host_and_origin_wildcard_matching() {
     assert!(!is_origin_allowed("https://evil.example", &origins));
     assert!(!is_origin_allowed("not-a-url", &origins));
 }
+
+#[cfg(unix)]
+#[test]
+fn docs_html_dir_preserves_existing_symlink_for_atomic_swaps()
+-> Result<(), Box<dyn std::error::Error>> {
+    let tmp = tempfile::tempdir()?;
+    let release1 = tmp.path().join("releases/1");
+    fs::create_dir_all(&release1)?;
+    let current = tmp.path().join("current");
+    std::os::unix::fs::symlink("releases/1", &current)?;
+
+    let current_str = current.to_string_lossy().into_owned();
+    let settings =
+        Settings::from_lookup(make_lookup(&[("DOCS_HTML_DIR", &current_str)]), tmp.path());
+    assert_eq!(settings.docs_html_dir, Some(current));
+    Ok(())
+}

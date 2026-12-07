@@ -118,10 +118,13 @@ impl Settings {
             .unwrap_or_else(|| "docs".to_owned());
         let docs_dir = resolve_path(Path::new(&raw_docs), cwd);
 
+        // Preserve symlink paths (e.g. `/workspace/html/current`) instead of
+        // canonicalizing at startup, so atomic release swaps and pruning of old
+        // release directories stay live without restarting the docs server.
         let docs_html_dir = lookup("DOCS_HTML_DIR")
             .map(|v| v.trim().to_owned())
             .filter(|v| !v.is_empty())
-            .map(|v| resolve_path(Path::new(&v), cwd));
+            .map(|v| resolve_preserved_path(Path::new(&v), cwd));
 
         let raw_db = lookup("OAUTH_DB_PATH")
             .filter(|v| !v.trim().is_empty())
@@ -214,12 +217,16 @@ impl Settings {
 }
 
 fn resolve_path(path: &Path, cwd: &Path) -> PathBuf {
-    let joined = if path.is_absolute() {
+    let joined = resolve_preserved_path(path, cwd);
+    std::fs::canonicalize(&joined).unwrap_or(joined)
+}
+
+fn resolve_preserved_path(path: &Path, cwd: &Path) -> PathBuf {
+    if path.is_absolute() {
         path.to_path_buf()
     } else {
         cwd.join(path)
-    };
-    std::fs::canonicalize(&joined).unwrap_or(joined)
+    }
 }
 
 fn parse_csv(raw: Option<&str>, default: &[&str]) -> Vec<String> {
