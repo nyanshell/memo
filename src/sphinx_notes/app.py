@@ -35,10 +35,12 @@ from sphinx_notes.oauth import (
     render_consent_page,
 )
 
+# Omit form-action so Chromium allows multi-hop OAuth 302 redirect chains
+# (e.g. consent -> oauth-redirect.googleusercontent.com -> gemini.google.com).
 CONSENT_HEADERS = {
     "Cache-Control": "no-store",
     "Content-Security-Policy": (
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'"
+        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
     ),
     "X-Frame-Options": "DENY",
 }

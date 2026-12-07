@@ -110,7 +110,7 @@ To connect from **Gemini Web (`gemini.google.com`)**:
 
   ```bash
   python3 scripts/generate_google_allowlist.py \
-    > /etc/nginx/conf.d/google-service-ips.conf
+    > /etc/nginx/snippets/google-service-ips.conf
   ```
 
 ### Container File Ownership Note

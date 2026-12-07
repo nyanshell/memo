@@ -47,7 +47,7 @@ server {
 
     # 1. MCP Streamable HTTP (unbuffered for SSE streaming)
     location ~ ^/mcp/?$ {
-        include /etc/nginx/conf.d/sphinx-notes-allowed-ips.conf;
+        include /etc/nginx/snippets/sphinx-notes-allowed-ips.conf;
         limit_req zone=sphinx_mcp_rate burst=20 nodelay;
 
         proxy_pass http://127.0.0.1:8001;
@@ -67,7 +67,7 @@ server {
 
     # 2. Machine-to-machine OAuth 2.1 endpoints (Google / client backend)
     location ~ ^/(\.well-known/(oauth-protected-resource(/mcp)?|oauth-authorization-server|openid-configuration)|token|revoke)$ {
-        include /etc/nginx/conf.d/sphinx-notes-allowed-ips.conf;
+        include /etc/nginx/snippets/sphinx-notes-allowed-ips.conf;
         limit_req zone=sphinx_mcp_rate burst=20 nodelay;
 
         proxy_pass http://127.0.0.1:8001;
@@ -80,7 +80,7 @@ server {
 
     # 3. Dynamic Client Registration (disable with `return 404;` after linking)
     location = /register {
-        include /etc/nginx/conf.d/sphinx-notes-allowed-ips.conf;
+        include /etc/nginx/snippets/sphinx-notes-allowed-ips.conf;
         limit_req zone=sphinx_oauth_strict burst=3 nodelay;
 
         proxy_pass http://127.0.0.1:8001;

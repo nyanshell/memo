@@ -145,7 +145,9 @@ def _complete_pkce_flow(
     form_res = client.get(CONSENT_PATH, params={"request_id": request_id})
     assert form_res.status_code == 200
     assert "Gemini Test Client" in form_res.text
-    assert "Content-Security-Policy" in form_res.headers
+    csp = form_res.headers["Content-Security-Policy"]
+    assert "frame-ancestors 'none'" in csp
+    assert "form-action" not in csp
     assert form_res.headers["X-Frame-Options"] == "DENY"
     csrf = _extract_hidden_field(form_res.text, "csrf_token")
 

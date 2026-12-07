@@ -1,4 +1,6 @@
-# Sample Nginx IP allowlist for Sphinx Notes API & MCP (/etc/nginx/conf.d/)
+# Sample Nginx IP allowlist for Sphinx Notes API & MCP (/etc/nginx/snippets/)
+# Place under /etc/nginx/snippets/ (not /etc/nginx/conf.d/*.conf) so Nginx
+# does not auto-include it at top-level http {} context.
 #
 # IMPORTANT: Choose the source IPs matching how Gemini connects to this host:
 #
@@ -16,10 +18,10 @@ allow 203.0.113.25/32;
 #    Google does not publish a small static IP list exclusive to Gemini MCP,
 #    and ranges change over time. Generate & refresh periodically with:
 #      python3 scripts/generate_google_allowlist.py \
-#        > /etc/nginx/conf.d/google-service-ips.conf
+#        > /etc/nginx/snippets/google-service-ips.conf
 #    Then uncomment the line below and keep strong HTTPS + API_TOKEN auth
 #    (and optionally mTLS) as your primary access control:
-# include /etc/nginx/conf.d/google-service-ips.conf;
+# include /etc/nginx/snippets/google-service-ips.conf;
 
 # Loopback for local health checks
 allow 127.0.0.1/32;
