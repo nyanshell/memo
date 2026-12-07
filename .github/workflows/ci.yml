@@ -13,7 +13,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint-and-test:
+  rust-lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust nightly toolchain
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format check (rustfmt)
+        run: cargo fmt --check
+
+      - name: Lint (clippy)
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run Rust test suite
+        run: cargo test --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+  sphinx-and-scripts:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -22,26 +46,25 @@ jobs:
         with:
           python-version: "3.15"
           cache: pip
-          cache-dependency-path: pyproject.toml
+          cache-dependency-path: sphinx/requirements.txt
 
-      - name: Install package and dev dependencies
-        run: python -m pip install -e ".[dev]"
+      - name: Install Sphinx builder dependencies and Ruff
+        run: python -m pip install -r sphinx/requirements.txt ruff
 
-      - name: Lint (PEP 8 / Ruff)
-        run: ruff check .
-
-      - name: Format check (PEP 8 / Ruff)
-        run: ruff format --check .
-
-      - name: Run test suite with branch coverage
-        run: pytest -v --cov-report=xml
+      - name: Lint and format check Python scripts (Ruff)
+        run: |
+          ruff check scripts/
+          ruff format --check scripts/
 
       - name: Verify docs bootstrap and strict Sphinx build
         run: |
           bash scripts/init_docs.sh
           sphinx-build -b html -W docs .build/sphinx
+          DOCS_DIR=docs HTML_ROOT=.build/html DOCTREES_DIR=.build/doctrees \
+            python scripts/sphinx_builder.py --once
+          test -f .build/html/current/index.html
 
-  container:
+  containers:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -51,7 +74,10 @@ jobs:
           API_TOKEN: ci-validation-placeholder-token
         run: docker compose config -q
 
-      - name: Build OCI image and run import smoke test
+      - name: Build Rust serving image and smoke test CLI
         run: |
           docker build -t sphinx-notes:ci .
-          docker run --rm sphinx-notes:ci python -c "import sphinx_notes.app; print('ok')"
+          docker run --rm sphinx-notes:ci --version
+
+      - name: Build Sphinx builder image
+        run: docker build -f Dockerfile.sphinx -t sphinx-notes-builder:ci .

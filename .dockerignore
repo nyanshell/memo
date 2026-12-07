@@ -8,12 +8,14 @@
 .env.*
 .build
 dist
+target
 *.egg-info
 deploy
 data
 docs
 tests
-scripts
+rust-toolchain.toml
+ruff.toml
 __pycache__
 *.py[cod]
 .pytest_cache

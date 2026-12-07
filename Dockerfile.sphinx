@@ -1,0 +1,15 @@
+FROM python:3.15-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    DOCS_DIR=/workspace/docs \
+    HTML_ROOT=/workspace/html \
+    DOCTREES_DIR=/tmp/sphinx-doctrees
+
+WORKDIR /workspace
+COPY sphinx/requirements.txt ./sphinx/requirements.txt
+RUN pip install --no-cache-dir -r sphinx/requirements.txt
+
+COPY scripts/sphinx_builder.py ./scripts/sphinx_builder.py
+
+CMD ["python", "/workspace/scripts/sphinx_builder.py"]

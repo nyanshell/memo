@@ -11,7 +11,7 @@
 #     MCP_ALLOWED_HOSTS=127.0.0.1:*,localhost:*,mcp.example.com,mcp.example.com:*
 #     MCP_ALLOWED_ORIGINS=https://mcp.example.com
 #     OAUTH_ISSUER_URL=https://mcp.example.com
-#     OAUTH_ALLOWED_REDIRECT_HOSTS=oauth-redirect.googleusercontent.com
+#     OAUTH_ALLOWED_REDIRECT_HOSTS=oauth-redirect.googleusercontent.com,oauth-redirect-sandbox.googleusercontent.com,oauth-redirect-test.googleusercontent.com,claude.ai,claude.com
 # - After linking gemini.google.com, set OAUTH_ALLOW_REGISTRATION=false in .env
 #   and optionally change /register, /authorize, and /oauth/consent below to
 #   `return 404;` so only /mcp, /token, /revoke, and /.well-known/* stay open.

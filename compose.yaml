@@ -1,15 +1,14 @@
 services:
   api:
     image: ${IMAGE_NAME:-sphinx-notes:local}
-    build: .
-    command: >
-      gunicorn sphinx_notes.app:app
-      -k uvicorn_worker.UvicornWorker
-      -w 1
-      -b 0.0.0.0:8001
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["serve-api"]
     environment:
       - API_TOKEN=${API_TOKEN:?API_TOKEN must be set in .env or environment}
       - DOCS_DIR=/workspace/docs
+      - API_LISTEN_ADDR=0.0.0.0:8001
       - MCP_ALLOWED_HOSTS=${MCP_ALLOWED_HOSTS:-127.0.0.1:*,localhost:*}
       - MCP_ALLOWED_ORIGINS=${MCP_ALLOWED_ORIGINS:-http://127.0.0.1:*,http://localhost:*}
       - GIT_AUTHOR_NAME=${GIT_AUTHOR_NAME:-LLM Notes Bot}
@@ -21,6 +20,7 @@ services:
       - OAUTH_REFRESH_TOKEN_TTL=${OAUTH_REFRESH_TOKEN_TTL:-2592000}
       - OAUTH_ALLOW_REGISTRATION=${OAUTH_ALLOW_REGISTRATION:-true}
       - OAUTH_ALLOWED_REDIRECT_HOSTS=${OAUTH_ALLOWED_REDIRECT_HOSTS:-}
+      - RUST_LOG=${RUST_LOG:-info,tower_http=info}
     volumes:
       - ./docs:/workspace/docs
       - ./data:/workspace/data
@@ -30,7 +30,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=2)\"",
+          "/usr/local/bin/sphinx-notes healthcheck http://127.0.0.1:8001/health",
         ]
       interval: 15s
       timeout: 5s
@@ -39,16 +39,46 @@ services:
 
   docs:
     image: ${IMAGE_NAME:-sphinx-notes:local}
-    build: .
-    command: >
-      sphinx-autobuild
-      /workspace/docs
-      /tmp/sphinx-build
-      --host 0.0.0.0
-      --port 8000
-      --re-ignore '(^|/)\.git(/|$)'
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["serve-docs"]
+    read_only: true
+    environment:
+      - DOCS_LISTEN_ADDR=0.0.0.0:8000
+      - DOCS_HTML_DIR=/workspace/html/current
+      - RUST_LOG=${RUST_LOG:-info,tower_http=info}
     volumes:
-      - ./docs:/workspace/docs:ro
+      - sphinx-html:/workspace/html:ro
     ports:
       - "${DOCS_BIND_HOST:-127.0.0.1}:${DOCS_PORT:-8000}:8000"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "/usr/local/bin/sphinx-notes healthcheck http://127.0.0.1:8000/_health",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      - sphinx
     restart: unless-stopped
+
+  sphinx:
+    image: ${BUILDER_IMAGE_NAME:-sphinx-notes-builder:local}
+    build:
+      context: .
+      dockerfile: Dockerfile.sphinx
+    network_mode: none
+    environment:
+      - DOCS_DIR=/workspace/docs
+      - HTML_ROOT=/workspace/html
+      - DOCTREES_DIR=/tmp/sphinx-doctrees
+    volumes:
+      - ./docs:/workspace/docs:ro
+      - sphinx-html:/workspace/html
+    restart: unless-stopped
+
+volumes:
+  sphinx-html:

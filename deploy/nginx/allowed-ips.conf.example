@@ -14,7 +14,12 @@ allow 198.51.100.10/32;
 #    static external IP(s), then allow ONLY those reserved Cloud NAT IP(s):
 allow 203.0.113.25/32;
 
-# 3. Optional broad Google service IP ranges (goog.json minus cloud.json):
+# 3. Optional Anthropic outbound IPv4 ranges for claude.ai remote MCP connectors
+#    (https://platform.claude.com/docs/en/api/ip-addresses):
+# allow 160.79.104.0/21;
+# allow 153.61.208.0/20;
+
+# 4. Optional broad Google service IP ranges (goog.json minus cloud.json):
 #    Google does not publish a small static IP list exclusive to Gemini MCP,
 #    and ranges change over time. Generate & refresh periodically with:
 #      python3 scripts/generate_google_allowlist.py \
