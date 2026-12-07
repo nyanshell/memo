@@ -498,6 +498,89 @@ async fn mcp_dns_rebinding_protection_and_trailing_slash() -> TestResult {
 }
 
 #[tokio::test]
+async fn mcp_sse_responses_omit_priming_retry_frames() -> TestResult {
+    let tmp = tempfile::tempdir()?;
+    init_docs_repo(tmp.path(), true)?;
+    let app = test_router(tmp.path())?;
+    let host = "127.0.0.1:8001";
+
+    let init_res = send(
+        &app,
+        mcp_request(
+            "/mcp",
+            host,
+            None,
+            None,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {},
+                    "clientInfo": { "name": "gemini-web", "version": "1.0" }
+                }
+            }),
+        )?,
+    )
+    .await?;
+    assert_eq!(init_res.status(), StatusCode::OK);
+    let sid = init_res
+        .headers()
+        .get("mcp-session-id")
+        .and_then(|v| v.to_str().ok())
+        .ok_or("missing mcp-session-id")?
+        .to_owned();
+    let init_raw = body_string(init_res).await?;
+    assert!(
+        !init_raw.contains("retry:"),
+        "unexpected retry frame in initialize SSE: {init_raw:?}"
+    );
+    assert!(
+        !init_raw.lines().any(|line| line.trim() == "data:"),
+        "unexpected empty priming data frame in initialize SSE: {init_raw:?}"
+    );
+    assert!(init_raw.contains("\"jsonrpc\":\"2.0\""));
+
+    let notif = send(
+        &app,
+        mcp_request(
+            "/mcp",
+            host,
+            None,
+            Some(&sid),
+            &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+        )?,
+    )
+    .await?;
+    assert!(notif.status() == StatusCode::OK || notif.status() == StatusCode::ACCEPTED);
+
+    let list_res = send(
+        &app,
+        mcp_request(
+            "/mcp",
+            host,
+            None,
+            Some(&sid),
+            &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {} }),
+        )?,
+    )
+    .await?;
+    assert_eq!(list_res.status(), StatusCode::OK);
+    let list_raw = body_string(list_res).await?;
+    assert!(
+        !list_raw.contains("retry:"),
+        "unexpected retry frame in tools/list SSE: {list_raw:?}"
+    );
+    assert!(
+        !list_raw.lines().any(|line| line.trim() == "data:"),
+        "unexpected empty priming data frame in tools/list SSE: {list_raw:?}"
+    );
+    assert!(list_raw.contains("\"list_notes\""));
+    Ok(())
+}
+
+#[tokio::test]
 async fn mcp_all_six_tools_end_to_end() -> TestResult {
     let tmp = tempfile::tempdir()?;
     init_docs_repo(tmp.path(), true)?;

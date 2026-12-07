@@ -207,20 +207,28 @@ impl ServerHandler for SphinxNotesMcp {
 /// Host and Origin allowlists are enforced by our dedicated
 /// [`crate::auth::dns_rebinding_middleware`] (supporting `:*` port wildcards),
 /// so `rmcp`'s built-in host/origin checks are disabled here.
+///
+/// SSE priming events (`sse_retry`) are disabled on both the transport config
+/// and the session manager because some remote MCP clients (e.g. Gemini Web)
+/// reject empty-data `retry: 3000` priming frames in `POST /mcp` SSE streams.
 #[must_use]
 pub fn build_mcp_service(
     repo: NotesRepository,
     cancellation_token: CancellationToken,
 ) -> StreamableHttpService<SphinxNotesMcp, LocalSessionManager> {
+    let mut session_manager = LocalSessionManager::default();
+    session_manager.session_config.sse_retry = None;
+
     let config = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(true)
+        .with_sse_retry(None)
         .with_cancellation_token(cancellation_token)
         .disable_allowed_hosts()
         .disable_allowed_origins();
 
     StreamableHttpService::new(
         move || Ok(SphinxNotesMcp::new(repo.clone())),
-        LocalSessionManager::default().into(),
+        session_manager.into(),
         config,
     )
 }
