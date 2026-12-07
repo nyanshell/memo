@@ -17,8 +17,10 @@ sidecar compiles Markdown into static HTML.
   compiled HTML volume, serving compressed (`gzip`/`br`) Sphinx documentation.
 - **`sphinx` service** (`Dockerfile.sphinx`, Python 3.15, `network_mode: none`):
   portless build-only sidecar that mounts `./docs` read-only, runs incremental
-  `sphinx-build` on filesystem changes via `watchfiles`, and atomically swaps
-  the `current` release symlink in the shared HTML volume.
+  `sphinx-build` (MyST Markdown, Read the Docs theme, Mermaid diagrams via
+  `sphinxcontrib-mermaid`, code block copy buttons via `sphinx-copybutton`) on
+  filesystem changes via `watchfiles`, and atomically swaps the `current`
+  release symlink in the shared HTML volume.
 
 ## Quick Start (Containers: `nerdctl` or `docker`)
 

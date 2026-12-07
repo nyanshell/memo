@@ -14,11 +14,19 @@ if [[ ! -f "${DOCS_DIR}/conf.py" ]]; then
 """Sphinx configuration for the local Markdown knowledge base."""
 
 project = "Notes"
-extensions = ["myst_parser", "sphinx_rtd_theme"]
+extensions = [
+    "myst_parser",
+    "sphinx_rtd_theme",
+    "sphinxcontrib.mermaid",
+    "sphinx_copybutton",
+]
 source_suffix = {".md": "markdown"}
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", ".git"]
 html_theme = "sphinx_rtd_theme"
 myst_enable_extensions = ["colon_fence", "deflist", "tasklist"]
+myst_fence_as_directive = ["mermaid"]
+copybutton_prompt_text = r">>> |\.\.\. |\$ "
+copybutton_prompt_is_regexp = True
 EOF
 fi
 
